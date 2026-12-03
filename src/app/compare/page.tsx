@@ -16,7 +16,7 @@ export default function ComparePage() {
     async function loadRule() {
       if (!ruleId) return;
       try {
-        const res = await fetch(`/api/rules/${ruleId}?t=${Date.now()}`);
+        const res = await fetch(`/api/rules/${ruleId}?includeComparisons=1&t=${Date.now()}`);
         if (!res.ok) throw new Error("Failed to load");
         const data = await res.json() as any;
         setRuleData(data);

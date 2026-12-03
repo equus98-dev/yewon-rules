@@ -125,14 +125,13 @@ export default function MobileHome() {
     try {
       let url = `/api/rules/search?query=`;
       if (type === "dept") {
-        url = `/api/rules/search?query=운영`; // 교무/기획/운영 등 주요 소관부서 관련 규정 로드
+        url = `/api/rules/search?query=운영&options=title`; // 교무/기획/운영 등 주요 소관부서 관련 규정 로드 (본문 풀스캔 방지)
       } else if (type === "form") {
-        url = `/api/rules/search?query=별지`;
+        url = `/api/rules/search?query=별지&options=attachment`;
       } else if (type === "recent") {
         url = `/api/rules/search?query=`;
       } else if (type.startsWith("virtual-")) {
-        const keyword = type.replace("virtual-", "");
-        url = `/api/rules/search?query=${encodeURIComponent(keyword)}`;
+        url = `/api/rules/search?query=&categoryId=${encodeURIComponent(type)}`;
       } else {
         url = `/api/rules/search?query=&categoryId=${encodeURIComponent(type)}`;
       }
@@ -143,7 +142,17 @@ export default function MobileHome() {
       if (Array.isArray(data)) {
         rulesList = data;
       } else if (data && data.isGrouped) {
-        const combined = [...(data.titleMatches || []), ...(data.bodyMatches || [])];
+        const attachmentRules = (data.attachmentMatches || []).map((a: any) => ({
+          id: a.ruleId,
+          title: a.ruleTitle,
+          ruleNumber: a.ruleNumber,
+          categoryName: a.categoryName,
+          departmentName: a.departmentName,
+          enactmentDate: a.enactmentDate,
+          latestVersionName: a.latestVersionName,
+          createdAt: a.createdAt,
+        }));
+        const combined = [...(data.titleMatches || []), ...(data.bodyMatches || []), ...attachmentRules];
         const unique = Array.from(new Map(combined.map(item => [item.id, item])).values());
         rulesList = unique;
       }

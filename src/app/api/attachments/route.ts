@@ -23,7 +23,9 @@ export async function GET() {
       LEFT JOIN "Rule" r ON a."ruleId" = r.id
       ORDER BY a.title ASC
     `);
-    return NextResponse.json(res.rows);
+    return NextResponse.json(res.rows, {
+      headers: { "Cache-Control": "public, max-age=60, s-maxage=300, stale-while-revalidate=600" },
+    });
   } catch (error: any) {
     console.error("[Attachments GET Error]:", error);
     return NextResponse.json({ error: error.message || "Internal Server Error" }, { status: 400 });

@@ -23,13 +23,19 @@ export async function GET(request: Request) {
   try {
     pool = createPool();
     const res = await pool.query(`
+      WITH latest_rev AS (
+        SELECT "ruleId", "versionName", "enactmentDate",
+               ROW_NUMBER() OVER (PARTITION BY "ruleId" ORDER BY version DESC) AS rn
+        FROM "Revision"
+      )
       SELECT r.id, r.title, r."ruleNumber", r."initialSound", r.status, r."categoryId",
         c.name AS "categoryName", r."departmentId", d.name AS "departmentName",
-        (SELECT "versionName" FROM "Revision" WHERE "ruleId" = r.id ORDER BY version DESC LIMIT 1) AS "latestVersion",
-        (SELECT "enactmentDate" FROM "Revision" WHERE "ruleId" = r.id ORDER BY version DESC LIMIT 1) AS "enactmentDate"
+        lr."versionName" AS "latestVersion",
+        lr."enactmentDate" AS "enactmentDate"
       FROM "Rule" r
       LEFT JOIN "Category" c ON r."categoryId" = c.id
       LEFT JOIN "Department" d ON r."departmentId" = d.id
+      LEFT JOIN latest_rev lr ON lr."ruleId" = r.id AND lr.rn = 1
       ORDER BY r.title ASC
     `);
     return NextResponse.json(res.rows.map((r: any) => {

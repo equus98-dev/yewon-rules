@@ -85,7 +85,9 @@ function RuleViewerInner({ ruleId, isAdmin }: RuleViewerProps) {
   // 1. 상태 및 훅은 모두 최상단에 선언
   const [loading, setLoading] = useState(false);
   const [ruleData, setRuleData] = useState<any>(null);
-  const [selectedVersion, setSelectedVersion] = useState<number | null>(null);
+  const [selectedVersionState, setSelectedVersionState] = useState<{ ruleId: string; version: number | null }>({ ruleId: "", version: null });
+  const selectedVersion = selectedVersionState.ruleId === (ruleId || "") ? selectedVersionState.version : null;
+  const setSelectedVersion = (version: number | null) => setSelectedVersionState({ ruleId: ruleId || "", version });
   const [hideHistory, setHideHistory] = useState(false);
   const [isTocOpen, setIsTocOpen] = useState(() => {
     if (typeof window !== "undefined") {
@@ -926,10 +928,20 @@ function RuleViewerInner({ ruleId, isAdmin }: RuleViewerProps) {
     }
   }, [tocItems, activeTocId]);
 
+  const lastLoadedRef = useRef<{ ruleId: string; version: number | null } | null>(null);
+
   // 규정 데이터 패치 (선택한 버전 포함)
   useEffect(() => {
-    async function loadRule() {
+    async function loadRule(force = false) {
       if (!ruleId) return;
+      if (
+        !force &&
+        lastLoadedRef.current &&
+        lastLoadedRef.current.ruleId === ruleId &&
+        lastLoadedRef.current.version === selectedVersion
+      ) {
+        return;
+      }
       setLoading(true);
       try {
         const url = selectedVersion !== null ? `/api/rules/${ruleId}?version=${encodeURIComponent(selectedVersion)}&t=${Date.now()}` : `/api/rules/${ruleId}?t=${Date.now()}`;
@@ -937,9 +949,12 @@ function RuleViewerInner({ ruleId, isAdmin }: RuleViewerProps) {
         const data = (await res.json()) as any;
         setRuleData(data);
         
-        // 처음 로드 시에는 현재 로드된 버전의 숫자를 selectedVersion에 동기화
+        // 처음 로드 시에는 현재 로드된 버전의 숫자를 selectedVersion에 동기화 (중복 호출 방지)
         if (selectedVersion === null && data.currentRevision) {
+          lastLoadedRef.current = { ruleId, version: data.currentRevision.version };
           setSelectedVersion(data.currentRevision.version);
+        } else {
+          lastLoadedRef.current = { ruleId, version: selectedVersion };
         }
       } catch (error) {
         console.error("Failed to load rule detail:", error);
@@ -949,7 +964,7 @@ function RuleViewerInner({ ruleId, isAdmin }: RuleViewerProps) {
     }
     loadRule();
     
-    const handleUpdate = () => { loadRule(); };
+    const handleUpdate = () => { loadRule(true); };
     window.addEventListener('rule-updated', handleUpdate);
     return () => window.removeEventListener('rule-updated', handleUpdate);
   }, [ruleId, selectedVersion]);
@@ -989,11 +1004,12 @@ function RuleViewerInner({ ruleId, isAdmin }: RuleViewerProps) {
                setPopupState({ isOpen: true, title: popupTitle, isLoading: false, error: "해당 조문을 현재 규정에서 찾을 수 없습니다." });
              }
           } else {
-             // Search for the other rule
-             const searchRes = await fetch(`/api/rules/search?query=${encodeURIComponent(ruleName)}`);
+             // Search for the other rule (제목 검색만 수행하여 Article 전체 스캔 방지)
+             const searchRes = await fetch(`/api/rules/search?query=${encodeURIComponent(ruleName)}&options=title`);
              const searchData = (await searchRes.json()) as any;
-             if (searchData && searchData.rules && searchData.rules.length > 0) {
-                const foundRuleId = searchData.rules[0].id;
+             const matchedRules = searchData?.titleMatches || searchData?.rules || [];
+             if (matchedRules.length > 0) {
+                const foundRuleId = matchedRules[0].id;
                 const ruleRes = await fetch(`/api/rules/${foundRuleId}`);
                 const foundRuleData = (await ruleRes.json()) as any;
                 
@@ -1022,9 +1038,8 @@ function RuleViewerInner({ ruleId, isAdmin }: RuleViewerProps) {
     return () => document.removeEventListener("click", handleGlobalClick);
   }, [ruleData]);
 
-  // ruleId가 바뀔 때마다 버전 초기화 및 스크롤 맨 위로 이동
+  // ruleId가 바뀔 때마다 스크롤 맨 위로 이동 (버전은 ruleId 기준으로 자동 초기화됨)
   useEffect(() => {
-    setSelectedVersion(null);
     if (scrollRef.current) {
       scrollRef.current.scrollTop = 0;
     }

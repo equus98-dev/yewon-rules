@@ -214,8 +214,10 @@ export default function Home() {
     }
   };
 
-  // 대시보드 로드 시 최신 제개정 규정 및 공지사항 패치
+  // 대시보드 로드 시 최신 제개정 규정 및 공지사항 패치 (모바일은 MobileHome에서 별도 패치하므로 중복 호출 방지)
   useEffect(() => {
+    if (!mounted || isMobile) return;
+    if (allRecentRules.length > 0) return;
     async function loadRecentRules() {
       setLoadingRecent(true);
       try {
@@ -243,7 +245,7 @@ export default function Home() {
     }
     loadRecentRules();
     loadNotices();
-  }, []);
+  }, [mounted, isMobile]);
 
   // 검색 옵션 토글 핸들러
   const handleToggleAll = (checked: boolean) => {

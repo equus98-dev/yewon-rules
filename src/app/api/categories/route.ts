@@ -106,17 +106,12 @@ export async function GET(request: Request) {
       });
 
       const cleanGroupedNodes = JSON.parse(JSON.stringify(groupedNodes).replace(/\s*개정전문사항/g, ''));
-      return NextResponse.json(cleanGroupedNodes);
+      return NextResponse.json(cleanGroupedNodes, {
+        headers: { "Cache-Control": "public, max-age=60, s-maxage=300, stale-while-revalidate=600" },
+      });
     }
 
     if (type === "dept") {
-      try {
-        await pool.query(`UPDATE "Department" SET name = '교무지원처' WHERE name = '교학지원처' OR code = 'ACADEMIC'`);
-        await pool.query(`UPDATE "Department" SET name = '입학지원처' WHERE name = '입학홍보처' OR code = 'ADMISSIONS'`);
-      } catch (err) {
-        // Ignore in environments where write permissions or table locks occur
-      }
-
       const rDepts = await pool.query('SELECT id, name, code, "sortOrder" FROM "Department" ORDER BY "sortOrder" ASC');
       const rRules = await pool.query('SELECT id, title, "ruleNumber", status, "departmentId" FROM "Rule" ORDER BY title ASC');
 
@@ -202,7 +197,9 @@ export async function GET(request: Request) {
         .filter(Boolean);
 
       const cleanTreeData = JSON.parse(JSON.stringify(treeData).replace(/\s*개정전문사항/g, ''));
-      return NextResponse.json(cleanTreeData);
+      return NextResponse.json(cleanTreeData, {
+        headers: { "Cache-Control": "public, max-age=60, s-maxage=300, stale-while-revalidate=600" },
+      });
     }
 
     if (type === "abc") {
@@ -249,7 +246,9 @@ export async function GET(request: Request) {
       }
 
       const cleanTreeData = JSON.parse(JSON.stringify(treeData).replace(/\s*개정전문사항/g, ''));
-      return NextResponse.json(cleanTreeData);
+      return NextResponse.json(cleanTreeData, {
+        headers: { "Cache-Control": "public, max-age=60, s-maxage=300, stale-while-revalidate=600" },
+      });
     }
 
     return NextResponse.json({ error: "Invalid type parameter" }, { status: 400 });

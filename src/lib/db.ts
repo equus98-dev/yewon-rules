@@ -10,6 +10,35 @@ export function getD1() {
   return env.DB;
 }
 
+let indexesEnsured = false;
+let indexEnsurePromise: Promise<void> | null = null;
+
+async function ensureD1Indexes(db: any) {
+  if (indexesEnsured) return;
+  if (!indexEnsurePromise) {
+    indexEnsurePromise = (async () => {
+      try {
+        const stmts = [
+          'CREATE INDEX IF NOT EXISTS idx_Article_revisionId_sortOrder ON "Article"("revisionId", "sortOrder")',
+          'CREATE INDEX IF NOT EXISTS idx_Revision_ruleId_version ON "Revision"("ruleId", version DESC)',
+          'CREATE INDEX IF NOT EXISTS idx_Attachment_ruleId ON "Attachment"("ruleId")',
+          'CREATE INDEX IF NOT EXISTS idx_Rule_categoryId ON "Rule"("categoryId")',
+          'CREATE INDEX IF NOT EXISTS idx_Rule_departmentId ON "Rule"("departmentId")',
+          'CREATE INDEX IF NOT EXISTS idx_Rule_status ON "Rule"(status)',
+          'CREATE INDEX IF NOT EXISTS idx_ArticleComparison_revisionId ON "ArticleComparison"("revisionId")',
+          'CREATE INDEX IF NOT EXISTS idx_ArticleComparison_afterArticleId ON "ArticleComparison"("afterArticleId")',
+        ].map((sql) => db.prepare(sql));
+        await db.batch(stmts);
+        indexesEnsured = true;
+      } catch (err) {
+        console.warn("[D1 Index Ensure Warning]:", err);
+        indexEnsurePromise = null;
+      }
+    })();
+  }
+  await indexEnsurePromise;
+}
+
 // A wrapper to make D1 behave similarly to pg.Pool for easy migration
 class D1PoolWrapper {
   private db: any;
@@ -30,6 +59,9 @@ class D1PoolWrapper {
   private batchStatements: any[] = [];
 
   async query(sql: string, params: any[] = []) {
+    if (!indexesEnsured) {
+      await ensureD1Indexes(this.db);
+    }
     const trimmed = sql.trim().toUpperCase();
     if (trimmed === "BEGIN") {
       this.inTransaction = true;

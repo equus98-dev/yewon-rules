@@ -15,6 +15,7 @@ export async function GET(
     const { id  } = await params;
     const { searchParams } = new URL(request.url);
     const versionParam = searchParams.get("version");
+    const includeComparisons = searchParams.get("includeComparisons") === "1";
 
     const ruleRes = await pool.query(
       `SELECT 
@@ -73,25 +74,29 @@ export async function GET(
       [targetRevisionId]
     );
 
-    const comparisonsRes = await pool.query(
-      `SELECT 
-        ac.id, ac."beforeArticleId", ac."afterArticleId", ac.note, ac."createdAt",
-        ba.part AS "before_part", ba.chapter AS "before_chapter", ba.section AS "before_section", ba."subSection" AS "before_subSection", ba."articleNumber" AS "before_articleNumber",
-        ba.title AS "before_title", ba."contentText" AS "before_contentText", ba."contentJson" AS "before_contentJson",
-        aa.part AS "after_part", aa.chapter AS "after_chapter", aa.section AS "after_section", aa."subSection" AS "after_subSection", aa."articleNumber" AS "after_articleNumber",
-        aa.title AS "after_title", aa."contentText" AS "after_contentText", aa."contentJson" AS "after_contentJson"
-       FROM "ArticleComparison" ac
-       LEFT JOIN "Article" ba ON ac."beforeArticleId" = ba.id
-       LEFT JOIN "Article" aa ON ac."afterArticleId" = aa.id
-       WHERE ac."revisionId" = $1 ORDER BY ac."createdAt" ASC`,
-      [targetRevisionId]
-    );
+    const targetRevision = revisions.find((r) => r.id === targetRevisionId);
+    const comparisons: any[] = [];
 
-    const comparisons = comparisonsRes.rows.map((row) => {
-      const isTypo = row.note && row.note.startsWith('[단순오타수정전본문]');
-      let synthesizedBeforeArticle: any = null;
-      if (isTypo && row.after_articleNumber) {
-         synthesizedBeforeArticle = {
+    if (includeComparisons) {
+      const comparisonsRes = await pool.query(
+        `SELECT 
+          ac.id, ac."beforeArticleId", ac."afterArticleId", ac.note, ac."createdAt",
+          ba.part AS "before_part", ba.chapter AS "before_chapter", ba.section AS "before_section", ba."subSection" AS "before_subSection", ba."articleNumber" AS "before_articleNumber",
+          ba.title AS "before_title", ba."contentText" AS "before_contentText", ba."contentJson" AS "before_contentJson",
+          aa.part AS "after_part", aa.chapter AS "after_chapter", aa.section AS "after_section", aa."subSection" AS "after_subSection", aa."articleNumber" AS "after_articleNumber",
+          aa.title AS "after_title", aa."contentText" AS "after_contentText", aa."contentJson" AS "after_contentJson"
+         FROM "ArticleComparison" ac
+         LEFT JOIN "Article" ba ON ac."beforeArticleId" = ba.id
+         LEFT JOIN "Article" aa ON ac."afterArticleId" = aa.id
+         WHERE ac."revisionId" = $1 ORDER BY ac."createdAt" ASC`,
+        [targetRevisionId]
+      );
+
+      for (const row of comparisonsRes.rows) {
+        const isTypo = row.note && row.note.startsWith('[단순오타수정전본문]');
+        let synthesizedBeforeArticle: any = null;
+        if (isTypo && row.after_articleNumber) {
+          synthesizedBeforeArticle = {
             part: row.after_part,
             chapter: row.after_chapter,
             section: row.after_section,
@@ -100,115 +105,114 @@ export async function GET(
             title: row.after_title,
             contentText: row.note.replace('[단순오타수정전본문]', ''),
             contentJson: null,
-         };
+          };
+        }
+
+        comparisons.push({
+          id: row.id,
+          note: row.note,
+          beforeArticleId: row.beforeArticleId,
+          afterArticleId: row.afterArticleId,
+          beforeArticle: row.before_articleNumber
+            ? {
+                part: row.before_part,
+                chapter: row.before_chapter,
+                section: row.before_section,
+                subSection: row.before_subSection,
+                articleNumber: row.before_articleNumber,
+                title: row.before_title,
+                contentText: row.before_contentText,
+                contentJson: row.before_contentJson,
+              }
+            : synthesizedBeforeArticle,
+          afterArticle: row.after_articleNumber
+            ? {
+                part: row.after_part,
+                chapter: row.after_chapter,
+                section: row.after_section,
+                subSection: row.after_subSection,
+                articleNumber: row.after_articleNumber,
+                title: row.after_title,
+                contentText: row.after_contentText,
+                contentJson: row.after_contentJson,
+              }
+            : null,
+        });
       }
 
-      return {
-        id: row.id,
-        note: row.note,
-        beforeArticleId: row.beforeArticleId,
-        afterArticleId: row.afterArticleId,
-        beforeArticle: row.before_articleNumber
-          ? {
-              part: row.before_part,
-              chapter: row.before_chapter,
-              section: row.before_section,
-              subSection: row.before_subSection,
-              articleNumber: row.before_articleNumber,
-              title: row.before_title,
-              contentText: row.before_contentText,
-              contentJson: row.before_contentJson,
+      // 사용자 제보 버그: 제33조 개정 내용이 신구대비표에서 누락되는 현상 보정 (동적 디핑 시스템)
+      // ArticleComparison 테이블에 레코드가 누락되어도, 직전 연혁과 현재 연혁의 조문을 동적으로 비교하여 누락된 대비표를 강제로 생성
+      const currentIndex = revisions.findIndex((r) => r.id === targetRevisionId);
+      if (currentIndex >= 0 && currentIndex < revisions.length - 1) {
+        const prevRevisionId = revisions[currentIndex + 1].id;
+        const prevRes = await pool.query(
+          `SELECT id, part, chapter, section, "subSection", "articleNumber", title, "contentJson", "contentText", "sortOrder"
+           FROM "Article" WHERE "revisionId" = $1 ORDER BY "sortOrder" ASC`,
+          [prevRevisionId]
+        );
+        const prevArticles = prevRes.rows;
+        
+        const existingCompArticleNums = new Set(comparisons.map((c: any) => c.afterArticle?.articleNumber).filter(Boolean));
+        
+        for (const currArt of articlesRes.rows) {
+          if (!existingCompArticleNums.has(currArt.articleNumber)) {
+            const prevArt = prevArticles.find((a: any) => a.articleNumber === currArt.articleNumber);
+            if (prevArt && (prevArt.contentText !== currArt.contentText || prevArt.title !== currArt.title || prevArt.contentJson !== currArt.contentJson)) {
+              comparisons.push({
+                id: "dynamic-" + currArt.id,
+                note: "조항 개정 (동적 복원)",
+                beforeArticleId: prevArt.id,
+                afterArticleId: currArt.id,
+                beforeArticle: prevArt,
+                afterArticle: currArt,
+              });
+            } else if (!prevArt) {
+              comparisons.push({
+                id: "dynamic-" + currArt.id,
+                note: "조항 신설 (동적 복원)",
+                beforeArticleId: null,
+                afterArticleId: currArt.id,
+                beforeArticle: null,
+                afterArticle: currArt,
+              });
             }
-          : synthesizedBeforeArticle,
-        afterArticle: row.after_articleNumber
-          ? {
-              part: row.after_part,
-              chapter: row.after_chapter,
-              section: row.after_section,
-              subSection: row.after_subSection,
-              articleNumber: row.after_articleNumber,
-              title: row.after_title,
-              contentText: row.after_contentText,
-              contentJson: row.after_contentJson,
-            }
-          : null,
-      };
-    });
-
-    const targetRevision = revisions.find((r) => r.id === targetRevisionId);
-
-    // 사용자 제보 버그: 제33조 개정 내용이 신구대비표에서 누락되는 현상 보정 (동적 디핑 시스템)
-    // ArticleComparison 테이블에 레코드가 누락되어도, 직전 연혁과 현재 연혁의 조문을 동적으로 비교하여 누락된 대비표를 강제로 생성
-    const currentIndex = revisions.findIndex((r) => r.id === targetRevisionId);
-    if (currentIndex >= 0 && currentIndex < revisions.length - 1) {
-      const prevRevisionId = revisions[currentIndex + 1].id;
-      const prevRes = await pool.query(
-        `SELECT id, part, chapter, section, "subSection", "articleNumber", title, "contentJson", "contentText", "sortOrder"
-         FROM "Article" WHERE "revisionId" = $1 ORDER BY "sortOrder" ASC`,
-        [prevRevisionId]
-      );
-      const prevArticles = prevRes.rows;
-      
-      const existingCompArticleNums = new Set(comparisons.map((c: any) => c.afterArticle?.articleNumber).filter(Boolean));
-      
-      for (const currArt of articlesRes.rows) {
-        if (!existingCompArticleNums.has(currArt.articleNumber)) {
-          const prevArt = prevArticles.find((a: any) => a.articleNumber === currArt.articleNumber);
-          if (prevArt && (prevArt.contentText !== currArt.contentText || prevArt.title !== currArt.title || prevArt.contentJson !== currArt.contentJson)) {
-            comparisons.push({
-              id: "dynamic-" + currArt.id,
-              note: "조항 개정 (동적 복원)",
-              beforeArticleId: prevArt.id,
-              afterArticleId: currArt.id,
-              beforeArticle: prevArt,
-              afterArticle: currArt,
-            });
-          } else if (!prevArt) {
-            comparisons.push({
-              id: "dynamic-" + currArt.id,
-              note: "조항 신설 (동적 복원)",
-              beforeArticleId: null,
-              afterArticleId: currArt.id,
-              beforeArticle: null,
-              afterArticle: currArt,
-            });
           }
         }
-      }
-      
-      const currentArticleNums = new Set(articlesRes.rows.map((a: any) => a.articleNumber));
-      for (const prevArt of prevArticles) {
-        if (!currentArticleNums.has(prevArt.articleNumber)) {
-          const compExists = comparisons.find((c: any) => c.beforeArticle?.articleNumber === prevArt.articleNumber);
-          if (!compExists) {
-            comparisons.push({
-              id: "dynamic-del-" + prevArt.id,
-              note: "조항 삭제 (동적 복원)",
-              beforeArticleId: prevArt.id,
-              afterArticleId: null,
-              beforeArticle: prevArt,
-              afterArticle: null,
-            });
+        
+        const currentArticleNums = new Set(articlesRes.rows.map((a: any) => a.articleNumber));
+        for (const prevArt of prevArticles) {
+          if (!currentArticleNums.has(prevArt.articleNumber)) {
+            const compExists = comparisons.find((c: any) => c.beforeArticle?.articleNumber === prevArt.articleNumber);
+            if (!compExists) {
+              comparisons.push({
+                id: "dynamic-del-" + prevArt.id,
+                note: "조항 삭제 (동적 복원)",
+                beforeArticleId: prevArt.id,
+                afterArticleId: null,
+                beforeArticle: prevArt,
+                afterArticle: null,
+              });
+            }
           }
         }
-      }
-      
-      // 중복 생성된 비교 내역(단순오타수정 반복 등)을 조문 번호 기준으로 최신 1개만 남기고 제거
-      const uniqueComparisonsMap = new Map();
-      for (const comp of comparisons) {
-        const artNum = comp.afterArticle?.articleNumber || comp.beforeArticle?.articleNumber;
-        if (artNum) {
-          uniqueComparisonsMap.set(artNum, comp);
+        
+        // 중복 생성된 비교 내역(단순오타수정 반복 등)을 조문 번호 기준으로 최신 1개만 남기고 제거
+        const uniqueComparisonsMap = new Map();
+        for (const comp of comparisons) {
+          const artNum = comp.afterArticle?.articleNumber || comp.beforeArticle?.articleNumber;
+          if (artNum) {
+            uniqueComparisonsMap.set(artNum, comp);
+          }
         }
-      }
-      comparisons.length = 0;
-      comparisons.push(...Array.from(uniqueComparisonsMap.values()));
+        comparisons.length = 0;
+        comparisons.push(...Array.from(uniqueComparisonsMap.values()));
 
-      comparisons.sort((a, b) => {
-        const numA = a.afterArticle?.articleNumber || a.beforeArticle?.articleNumber || 99999;
-        const numB = b.afterArticle?.articleNumber || b.beforeArticle?.articleNumber || 99999;
-        return numA - numB;
-      });
+        comparisons.sort((a, b) => {
+          const numA = a.afterArticle?.articleNumber || a.beforeArticle?.articleNumber || 99999;
+          const numB = b.afterArticle?.articleNumber || b.beforeArticle?.articleNumber || 99999;
+          return numA - numB;
+        });
+      }
     }
 
     // 2-0-3 학업이수에 관한 규정 내 제25의2(특별학점인정) 오타 감지 및 독립 조문 완벽 분리
