@@ -36,12 +36,30 @@ export async function PATCH(
     );
 
     const newText = contentText !== undefined ? contentText : oldArt.contentText;
-    const newHtml = contentHtml !== undefined ? contentHtml : oldArt.contentHtml;
+    let finalJsonStr = cJsonStr;
+    // 클라이언트 캐시 등으로 contentText만 변경되고 contentJson이 수정 전 값 그대로 들어온 경우 자동 동기화
+    if (
+      contentText !== undefined &&
+      oldArt.contentText !== newText &&
+      (!contentJson || cJsonStr === oldArt.contentJson)
+    ) {
+      finalJsonStr = JSON.stringify({ paragraphs: [newText] });
+    }
+
+    let newHtml = contentHtml !== undefined ? contentHtml : oldArt.contentHtml;
+    if (
+      contentHtml === undefined &&
+      contentText !== undefined &&
+      oldArt.contentText !== newText
+    ) {
+      const isHtmlContent = /<(table|p|div|br|ul|ol|li|span|strong|em)\b/i.test(newText || "");
+      newHtml = isHtmlContent ? newText : null;
+    }
 
     // 3. 본래 조항(Article) 덮어쓰기 업데이트
     await pool.query(
       `UPDATE "Article" SET "contentText" = $1, "contentJson" = $2, "contentHtml" = $7, title = COALESCE($4, title), chapter = COALESCE($5, chapter), section = COALESCE($6, section), "updatedAt" = NOW() WHERE id = $3`,
-      [newText, cJsonStr, id, title || null, chapter || null, section || null, newHtml]
+      [newText, finalJsonStr, id, title || null, chapter || null, section || null, newHtml]
     );
 
     return NextResponse.json({ success: true });

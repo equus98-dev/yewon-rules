@@ -1556,10 +1556,19 @@ export default function ArticleRenderer({
       if (raw) rawLines.push(raw);
     }
 
-    // ── 2. 전체 텍스트 결합 (비어있으면 contentText fallback)
+    // ── 2. 전체 텍스트 결합 (비어있거나 contentText가 더 최신/풍부하면 contentText 사용)
     let fullText = rawLines.join("\n");
-    if (!fullText && contentText) {
-      fullText = contentText.replace(/^(?:부\s*칙\s*)+/, "").trim();
+    const cleanContentText = (contentText || "")
+      .replace(/^(?:부\s*칙\s*)+/, "")
+      .replace(/\s*[\[〔【<]\s*(?:별표|별지|서식|별첨)[\s\S]*$/i, "")
+      .trim();
+    if (!fullText && cleanContentText) {
+      fullText = cleanContentText;
+    } else if (
+      cleanContentText &&
+      cleanContentText.replace(/\s+/g, "").length > fullText.replace(/\s+/g, "").length
+    ) {
+      fullText = cleanContentText;
     }
 
     // ── 2.5 DB 업데이트가 누락되었거나 너무 커서 실패한 경우를 위한 안전장치: HTML 표(table) 내부의 개행문자(엔터) 제거
@@ -1685,7 +1694,7 @@ export default function ArticleRenderer({
 
     // ── 4. 본문을 절 단위로 분리
     // (시행일), (준용), (경과조치) 등 키워드로 시작하는 절, 또는 1. / 제1조 형식
-    const clauseSplitter = /(?=(?<!(?:^|\n|\s)\d{1,2}\.\s*|제\d+조(?:의\s*\d+)?\s*)\((?:시행일|준용|경과|적용|폐지|시행|별칙|준칙|특례|위임)[^)]*\)|(?:^|\n)\d{1,2}\.\s|(?:^|\n)제\d+조)/gm;
+    const clauseSplitter = /(?=(?<!(?:^|\n|\s)\d{1,2}\.\s*|제\d+조(?:의\s*\d+)?\s*)\((?:시행일|준용|경과|적용|폐지|시행|별칙|준칙|특례|위임)[^)]*\)|(?:^|\n)\d{1,2}\.\s*|(?:^|\n)제\d+조)/gm;
     const clauses: string[] = fullText
       ? fullText.split(clauseSplitter).map(s => s.trim()).filter(s => s)
       : [];
