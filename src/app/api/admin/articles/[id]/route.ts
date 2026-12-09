@@ -24,22 +24,24 @@ export async function PATCH(
       [id]
     );
     const oldArt = oldArtRes.rows[0];
-
-    if (oldArt) {
-      // 2. 과거 내용을 보존하기 위해 ArticleComparison 테이블의 note 필드 활용
-      await pool.query(
-        `INSERT INTO "ArticleComparison" (id, "revisionId", "beforeArticleId", "afterArticleId", note, "createdAt", "updatedAt")
-         VALUES ($1, $2, $3, $4, $5, NOW(), NOW())`,
-        [crypto.randomUUID(), oldArt.revisionId, null, id, `[단순오타수정전본문]${oldArt.contentHtml ? oldArt.contentHtml : oldArt.contentText}`]
-      );
+    if (!oldArt) {
+      return NextResponse.json({ error: "수정할 조항을 DB에서 찾을 수 없습니다." }, { status: 404 });
     }
 
-    const newHtml = contentHtml !== undefined ? contentHtml : (oldArt ? oldArt.contentHtml : null);
+    // 2. 과거 내용을 보존하기 위해 ArticleComparison 테이블의 note 필드 활용
+    await pool.query(
+      `INSERT INTO "ArticleComparison" (id, "revisionId", "beforeArticleId", "afterArticleId", note, "createdAt", "updatedAt")
+       VALUES ($1, $2, $3, $4, $5, NOW(), NOW())`,
+      [crypto.randomUUID(), oldArt.revisionId, null, id, `[단순오타수정전본문]${oldArt.contentHtml ? oldArt.contentHtml : oldArt.contentText}`]
+    );
+
+    const newText = contentText !== undefined ? contentText : oldArt.contentText;
+    const newHtml = contentHtml !== undefined ? contentHtml : oldArt.contentHtml;
 
     // 3. 본래 조항(Article) 덮어쓰기 업데이트
     await pool.query(
       `UPDATE "Article" SET "contentText" = $1, "contentJson" = $2, "contentHtml" = $7, title = COALESCE($4, title), chapter = COALESCE($5, chapter), section = COALESCE($6, section), "updatedAt" = NOW() WHERE id = $3`,
-      [contentText || (oldArt ? oldArt.contentText : ""), cJsonStr, id, title || null, chapter || null, section || null, newHtml]
+      [newText, cJsonStr, id, title || null, chapter || null, section || null, newHtml]
     );
 
     return NextResponse.json({ success: true });

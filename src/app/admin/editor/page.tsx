@@ -315,7 +315,7 @@ function EditorContent() {
     setDraftArticles((prev) =>
       prev.map((art, i) => {
         if (i !== idx) return art;
-        const orig = originalArticles.find((o) => o.articleNumber === art.articleNumber);
+        const orig = originalArticles.find((o) => (art.id && o.id ? o.id === art.id : o.articleNumber === art.articleNumber));
         const isModified = orig ? orig.contentText !== newText : false;
         return {
           ...art,
@@ -758,8 +758,10 @@ function EditorContent() {
     
     setSaving(true);
     try {
-      let updatedContentText = art.contentText.trim();
-      let finalContentJson = art.contentJson || { paragraphs: [updatedContentText.split(") ").slice(1).join(") ") || updatedContentText] };
+      const updatedContentText = (art.contentText || "").trim();
+      const isHtmlContent = Boolean(editorMode[idx]) || /<(table|p|div|br|ul|ol|li|span|strong|em)\b/i.test(updatedContentText);
+      const finalContentJson = { paragraphs: [updatedContentText] };
+      const finalContentHtml = isHtmlContent ? updatedContentText : null;
 
       const res = await fetch(`/api/admin/articles/${art.id}`, {
         method: 'PATCH',
@@ -767,6 +769,7 @@ function EditorContent() {
         body: JSON.stringify({ 
            contentJson: finalContentJson,
            contentText: updatedContentText,
+           contentHtml: finalContentHtml,
            title: art.title,
            chapter: art.chapter,
            section: art.section
@@ -776,7 +779,32 @@ function EditorContent() {
       if (res.ok) {
         alert("성공적으로 단순 수정되었습니다.");
         setDraftArticles((prev) =>
-          prev.map((a, i) => (i === idx ? { ...a, isModified: false } : a))
+          prev.map((a, i) =>
+            i === idx
+              ? {
+                  ...a,
+                  contentText: updatedContentText,
+                  contentJson: finalContentJson,
+                  contentHtml: finalContentHtml,
+                  isModified: false,
+                }
+              : a
+          )
+        );
+        setOriginalArticles((prev) =>
+          prev.map((o) =>
+            o.id === art.id
+              ? {
+                  ...o,
+                  title: art.title,
+                  chapter: art.chapter,
+                  section: art.section,
+                  contentText: updatedContentText,
+                  contentJson: finalContentJson,
+                  contentHtml: finalContentHtml,
+                }
+              : o
+          )
         );
       } else {
         const data = await res.json() as any;
@@ -805,8 +833,10 @@ function EditorContent() {
       if (art.isNew || art.isDeleted || !art.id) continue;
 
       try {
-        let updatedContentText = art.contentText.trim();
-        let finalContentJson = art.contentJson || { paragraphs: [updatedContentText.split(") ").slice(1).join(") ") || updatedContentText] };
+        const updatedContentText = (art.contentText || "").trim();
+        const isHtmlContent = Boolean(editorMode[idx]) || /<(table|p|div|br|ul|ol|li|span|strong|em)\b/i.test(updatedContentText);
+        const finalContentJson = { paragraphs: [updatedContentText] };
+        const finalContentHtml = isHtmlContent ? updatedContentText : null;
 
         const res = await fetch(`/api/admin/articles/${art.id}`, {
           method: 'PATCH',
@@ -814,6 +844,7 @@ function EditorContent() {
           body: JSON.stringify({ 
              contentJson: finalContentJson,
              contentText: updatedContentText,
+             contentHtml: finalContentHtml,
              title: art.title,
              chapter: art.chapter,
              section: art.section
