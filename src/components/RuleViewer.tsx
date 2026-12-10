@@ -371,8 +371,20 @@ function RuleViewerInner({ ruleId, isAdmin }: RuleViewerProps) {
        }
        
        const allArticles = [...filtered, ...nonGrouped];
-       // DB의 원래 순서(sortOrder)를 유지하도록 정렬
-       allArticles.sort((a, b) => a.sortOrder - b.sortOrder);
+       // 일반 조문 → 부칙(8000번대) → 별표/별지(9000번대) 순서를 보장하고, 같은 그룹 내에서 sortOrder 유지
+       allArticles.sort((a, b) => {
+         const aIsStar = (a.articleNumber || 0) >= 9000;
+         const bIsStar = (b.articleNumber || 0) >= 9000;
+         if (aIsStar && !bIsStar) return 1;
+         if (!aIsStar && bIsStar) return -1;
+
+         const aIsAdd = isAddendumArticle(a) || (a.articleNumber || 0) >= 8000;
+         const bIsAdd = isAddendumArticle(b) || (b.articleNumber || 0) >= 8000;
+         if (aIsAdd && !bIsAdd) return 1;
+         if (!aIsAdd && bIsAdd) return -1;
+
+         return (a.sortOrder || 0) - (b.sortOrder || 0);
+       });
        rev.articles = allArticles;
     }
     return rev;

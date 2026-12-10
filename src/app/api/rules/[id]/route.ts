@@ -640,6 +640,98 @@ export async function GET(
       processedArticles.push(...extraStars);
     }
 
+    // 3-1-3 사무분장 규정: 제29조(국제교류협력단) 바로 아래에 제29조의 1(전북희망캠퍼스 교육지원센터) 추가 및 sortOrder 정상화
+    if (ruleRow.ruleNumber === "3-1-3" || ruleRow.id === "3054ae5b-f81d-429e-94d4-217564267939") {
+      const art29 = processedArticles.find(
+        (art: any) =>
+          art.articleNumber === 29 &&
+          !(art.title || "").includes("전북희망캠퍼스") &&
+          !(art.contentText || "").includes("전북희망캠퍼스")
+      );
+      const hasArt29Sub1 = processedArticles.some(
+        (art: any) =>
+          art.articleNumber === 29 &&
+          ((art.title || "").includes("전북희망캠퍼스") || (art.contentText || "").includes("전북희망캠퍼스"))
+      );
+      if (art29 && !hasArt29Sub1) {
+        const art29Sub1Id = `art-3-1-3-29-1-${targetRevisionId}`;
+        const art29Sub1Text = [
+          "제29조의 1(전북희망캠퍼스 교육지원센터) 국제교류협력단에 전북희망캠퍼스 교육지원센터를 두고 다음 각 호의 업무를 담당한다. <신설 2025. 9. 24., 개정 2026. 8. 26.>",
+          "1. 유학생 관리 및 지원 업무",
+          "2. 성인학습자 관리 및 지원 업무",
+          "3. 학적 관리 및 증명 업무 지원 업무",
+          "4. 학생 상담 및 생활 지도 업무",
+          "5. 장학 및 학자금 지원 협조 업무",
+          "6. 진로·취업 지도 및 비교과 프로그램 운영 지원 업무",
+          "7. 학생 복지 및 편의 지원 업무",
+          "8. 기타 위 각 호에 부수되는 사항",
+        ].join("\n");
+        const art29Sub1Json = JSON.stringify({ paragraphs: [art29Sub1Text] });
+        const maxNormalOrderBefore29 = processedArticles
+          .filter((a: any) => (a.articleNumber || 0) < 8000 && a.id !== art29.id)
+          .reduce((max: number, a: any) => Math.max(max, a.sortOrder || 0), 0);
+        const newArt29Order = maxNormalOrderBefore29 + 1;
+        const newArt29Sub1Order = newArt29Order + 1;
+
+        try {
+          if ((art29.sortOrder || 0) > newArt29Order) {
+            await pool.query(
+              `UPDATE "Article" SET "sortOrder" = "sortOrder" + 2 WHERE "revisionId" = $1 AND "articleNumber" >= 8000`,
+              [targetRevisionId]
+            );
+            await pool.query(
+              `UPDATE "Article" SET "sortOrder" = $1 WHERE id = $2`,
+              [newArt29Order, art29.id]
+            );
+          }
+          await pool.query(
+            `INSERT OR IGNORE INTO "Article" (id, "revisionId", part, chapter, section, "subSection", "articleNumber", title, "contentJson", "contentText", "contentHtml", "sortOrder", "createdAt", "updatedAt")
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NOW(), NOW())`,
+            [
+              art29Sub1Id,
+              targetRevisionId,
+              art29.part || null,
+              art29.chapter || null,
+              art29.section || null,
+              art29.subSection || null,
+              29,
+              "의1(전북희망캠퍼스 교육지원센터)",
+              art29Sub1Json,
+              art29Sub1Text,
+              null,
+              newArt29Sub1Order,
+            ]
+          );
+        } catch (err) {
+          console.warn("[3-1-3 Art 29-1 Persist Warning]:", err);
+        }
+
+        if ((art29.sortOrder || 0) > newArt29Order) {
+          for (const a of processedArticles) {
+            if ((a.articleNumber || 0) >= 8000) {
+              a.sortOrder = (a.sortOrder || 0) + 2;
+            }
+          }
+          art29.sortOrder = newArt29Order;
+        }
+
+        processedArticles.push({
+          id: art29Sub1Id,
+          part: art29.part || null,
+          chapter: art29.chapter || null,
+          section: art29.section || null,
+          subSection: art29.subSection || null,
+          articleNumber: 29,
+          title: "의1(전북희망캠퍼스 교육지원센터)",
+          contentJson: art29Sub1Json,
+          contentText: art29Sub1Text,
+          contentHtml: null,
+          sortOrder: newArt29Sub1Order,
+          revisionId: targetRevisionId,
+        });
+      }
+    }
+
     // 1번 문제 해결: 성과관리 규정 등에서 부칙이 제1조 다음으로 나오는 정렬 오류 원천 차단
     // 부칙인 조문은 무조건 일반 조문 뒤로 가도록 재정렬
     const isAddendum = (art: any) => {

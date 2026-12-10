@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect } from "react";
 import Image from "next/image";
-import Link from "next/link";
 import { CircularProgress, Dialog } from "@mui/material";
 import SearchIcon from "@mui/icons-material/Search";
 import LockIcon from "@mui/icons-material/Lock";
@@ -231,9 +230,9 @@ export default function MobileHome() {
           >
             <SearchIcon sx={{ fontSize: 24 }} />
           </button>
-          <Link href="/admin" className="p-2 text-slate-700 hover:bg-slate-100 rounded-full transition-colors active:scale-95">
+          <a href="/admin" className="p-2 text-slate-700 hover:bg-slate-100 rounded-full transition-colors active:scale-95">
             <LockIcon sx={{ fontSize: 20 }} />
-          </Link>
+          </a>
         </div>
       </header>
 

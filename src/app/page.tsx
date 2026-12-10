@@ -15,7 +15,6 @@ import LanguageIcon from "@mui/icons-material/Language";
 import DirectionsRunIcon from "@mui/icons-material/DirectionsRun";
 import SidebarTree from "@/components/SidebarTree";
 import RuleViewer from "@/components/RuleViewer";
-import Link from "next/link";
 import FallingLeaves from "@/components/FallingLeaves";
 import MobileHome from "@/components/MobileHome";
 import SnailLoader from "@/components/SnailLoader";
@@ -599,7 +598,7 @@ export default function Home() {
       ) : (
         <>
           {/* ==================== 1. GNB 글로벌 네비게이션 헤더 ==================== */}
-          <header className="bg-white border-b border-slate-200 h-16 flex items-center justify-between px-6 z-25 shrink-0 shadow-sm">
+          <header className="bg-white border-b border-slate-200 h-16 flex items-center justify-between px-6 relative z-40 shrink-0 shadow-sm">
         <div className="flex items-center gap-3 cursor-pointer" onClick={handleGoHome}>
           <Image
             src="/UI.png"
@@ -650,8 +649,7 @@ export default function Home() {
                 </div>
               </div>
               <Button
-                component={Link}
-                href="/admin"
+                onClick={() => { window.location.href = "/admin"; }}
                 variant="contained"
                 sx={{
                   bgcolor: "#0c3161",
@@ -688,8 +686,7 @@ export default function Home() {
             </div>
           ) : (
             <Button
-              component={Link}
-              href="/admin"
+              onClick={() => { window.location.href = "/admin/login"; }}
               variant="text"
               className="font-bold text-sm text-slate-700 hover:text-blue-900 active:scale-95 transition-all font-sans"
             >

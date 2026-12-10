@@ -558,27 +558,40 @@ function EditorContent() {
   };
 
 
-  // 일반 조항 신설 (제N조)
+  // 일반 조항 신설 (제N조) - 부칙 앞에 자동 삽입하여 부칙 뒤에 붙는 버그 방지
   const createNormalArticle = () => {
     setDraftArticles((prev) => {
-      const normalArticles = prev.filter((p) => p.articleNumber < 8000);
+      const isAdd = (p: any) =>
+        (p.articleNumber || 0) >= 8000 ||
+        (p.title || "").replace(/\s+/g, "").startsWith("부칙") ||
+        (p.chapter || "").replace(/\s+/g, "").startsWith("부칙");
+
+      const normalArticles = prev.filter((p) => !isAdd(p));
       const maxNum = normalArticles.length > 0 ? Math.max(...normalArticles.map((p) => p.articleNumber)) : 0;
       const nextNum = maxNum + 1;
+      const lastNormal = normalArticles[normalArticles.length - 1];
       
       const newArticle = {
-        part: "",
-        chapter: prev[prev.length - 1]?.chapter || "제1장 총칙",
+        part: lastNormal?.part || "",
+        chapter: lastNormal?.chapter || "제1장 총칙",
         section: "",
         subSection: "",
         articleNumber: nextNum,
         title: "조항 제목",
         contentText: `제${nextNum}조 (제목) `,
         contentJson: { paragraphs: [""] },
-        sortOrder: nextNum,
+        sortOrder: (lastNormal?.sortOrder || nextNum) + 0.5,
         isNew: true,
         isDeleted: false,
         isModified: false,
       };
+
+      const firstAddendumIdx = prev.findIndex((p) => isAdd(p));
+      if (firstAddendumIdx !== -1) {
+        const nextArr = [...prev];
+        nextArr.splice(firstAddendumIdx, 0, newArticle);
+        return nextArr;
+      }
       return [...prev, newArticle];
     });
   };
